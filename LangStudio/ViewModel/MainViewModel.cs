@@ -1,10 +1,14 @@
-﻿using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Input;
+using LangStudio.Application.Abstractions;
+using LangStudio.Application.Services;
 using LangStudio.Helpers;
 using LangStudio.Models;
+using LangStudio.TranslationEngine;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.IO;
 using System.Windows;
@@ -21,6 +25,10 @@ namespace LangStudio.ViewModel
         private TranslationEntry? selectedEntry;
         private bool showIncompleteOnly;
         private TranslationNode? selectedNode;
+        private bool isTranslating;
+
+        private readonly ITranslationWorkflow translationWorkflow;
+        private readonly Action<string, string, MessageBoxImage> notifier;
 
         #endregion Fields
 
@@ -41,17 +49,17 @@ namespace LangStudio.ViewModel
                 entry.Key!.Split('.')
                     .ToList()
                     .ForEach(part =>
-                {
-                    existing = currentList.FirstOrDefault(n => n.Name == part);
-                    if (existing == null)
                     {
-                        existing = new TranslationNode { Name = part };
-                        currentList.Add(existing);
-                    }
+                        existing = currentList.FirstOrDefault(n => n.Name == part);
+                        if (existing == null)
+                        {
+                            existing = new TranslationNode { Name = part };
+                            currentList.Add(existing);
+                        }
 
-                    currentNode = existing;
-                    currentList = existing.Children;
-                });
+                        currentNode = existing;
+                        currentList = existing.Children;
+                    });
 
                 currentNode!.Entry = entry;
             });
@@ -76,6 +84,8 @@ namespace LangStudio.ViewModel
                     return true;
                 })])
                 .ForEach(TreeNodes.Add);
+
+            UpdateCommandStates();
         }
 
         private void OpenFolder()
@@ -135,6 +145,154 @@ namespace LangStudio.ViewModel
         private void SelectNode(TranslationNode? node)
         {
             SelectedNode = node;
+            SelectedEntry = node?.Entry;
+        }
+
+        private static string ResolveModelDirectory()
+        {
+            var basePath = Environment.GetEnvironmentVariable("LANGSTUDIO_NLLB_ONNX_DIR");
+            return string.IsNullOrWhiteSpace(basePath)
+                ? Path.Combine(AppContext.BaseDirectory, "models", "nllb-onnx")
+                : basePath.Trim();
+        }
+
+        private static OnnxNllbTranslationEngine CreateDefaultTranslationEngine()
+        {
+            var modelDirectory = ResolveModelDirectory();
+            return new OnnxNllbTranslationEngine(new OnnxNllbTranslationEngineOptions
+            {
+                EncoderModelPath = Path.Combine(modelDirectory, "encoder_model.onnx"),
+                DecoderModelPath = Path.Combine(modelDirectory, "decoder_model.onnx"),
+                DecoderWithPastModelPath = Path.Combine(modelDirectory, "decoder_with_past_model.onnx"),
+                SentencePieceModelPath = Path.Combine(modelDirectory, "sentencepiece.bpe.model"),
+                TokenizerJsonPath = Path.Combine(modelDirectory, "tokenizer.json")
+            });
+        }
+
+        private static ITranslationEngine CreateSafeDefaultTranslationEngine()
+        {
+            var modelDirectory = ResolveModelDirectory();
+            try
+            {
+                return CreateDefaultTranslationEngine();
+            }
+            catch (Exception ex)
+            {
+                return new NllbTranslationEngine(new NllbTranslationEngineOptions
+                {
+                    Model = "nllb-onnx-local",
+                    LocalTranslateAsync = (_, _) => throw new TranslationEngineException(
+                        "Le moteur NLLB local n'a pas pu etre initialise. " +
+                        $"Verifiez les fichiers ONNX dans '{modelDirectory}' ou configurez LANGSTUDIO_NLLB_ONNX_DIR. " +
+                        $"Erreur: {ex.Message}")
+                });
+            }
+        }
+
+        private static ITranslationWorkflow CreateDefaultTranslationWorkflow(ITranslationEngine translationEngine)
+        {
+            return new TranslationWorkflow(
+                translationEngine,
+                new LangStudio.Application.Services.NllbLanguageCodeMapper(),
+                new PreferredEnglishTranslationSourceResolver());
+        }
+
+        private async Task TranslateSelectedEntryAsync()
+        {
+            var entry = SelectedNode?.Entry ?? SelectedEntry;
+            if (entry is null || IsTranslating)
+            {
+                return;
+            }
+
+            await ExecuteTranslationAsync(async () =>
+            {
+                return await translationWorkflow.TranslateMissingTranslationsForEntryAsync(entry);
+            });
+        }
+
+        private async Task TranslateMissingEntriesAsync()
+        {
+            if (IsTranslating)
+            {
+                return;
+            }
+
+            await ExecuteTranslationAsync(async () =>
+            {
+                return await translationWorkflow.TranslateMissingTranslationsForEntriesAsync(Entries.Where(e => !e.IsComplete));
+            });
+        }
+
+        private async Task ExecuteTranslationAsync(Func<Task<int>> translateAction)
+        {
+            IsTranslating = true;
+
+            try
+            {
+                var translatedCount = await translateAction();
+                ApplyFilters();
+
+                notifier(
+                    translatedCount == 0
+                        ? "Aucune traduction manquante n'a ete completee."
+                        : $"{translatedCount} traduction(s) completee(s).",
+                    "LangStudio",
+                    MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                notifier(
+                    $"La traduction a echoue: {ex.Message}",
+                    "LangStudio",
+                    MessageBoxImage.Error);
+            }
+            finally
+            {
+                IsTranslating = false;
+                UpdateCommandStates();
+            }
+        }
+
+        private bool CanTranslateSelectedEntry()
+            => !IsTranslating && (SelectedNode?.Entry is not null || SelectedEntry is not null);
+
+        private bool CanTranslateMissingEntries()
+            => !IsTranslating && Entries.Any(entry => !entry.IsComplete);
+
+        private void OnEntriesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+        {
+            if (e.NewItems is not null)
+            {
+                foreach (TranslationEntry entry in e.NewItems)
+                {
+                    entry.PropertyChanged += OnEntryPropertyChanged;
+                }
+            }
+
+            if (e.OldItems is not null)
+            {
+                foreach (TranslationEntry entry in e.OldItems)
+                {
+                    entry.PropertyChanged -= OnEntryPropertyChanged;
+                }
+            }
+
+            UpdateCommandStates();
+        }
+
+        private void OnEntryPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(TranslationEntry.IsComplete))
+            {
+                UpdateCommandStates();
+            }
+        }
+
+        private void UpdateCommandStates()
+        {
+            TranslateSelectedEntryCommand.NotifyCanExecuteChanged();
+            TranslateMissingEntriesCommand.NotifyCanExecuteChanged();
         }
 
         #endregion Private Methods
@@ -164,6 +322,8 @@ namespace LangStudio.ViewModel
         public ICommand OpenFolderCommand { get; }
         public ICommand SaveCommand { get; }
         public ICommand SelectNodeCommand { get; }
+        public IAsyncRelayCommand TranslateSelectedEntryCommand { get; }
+        public IAsyncRelayCommand TranslateMissingEntriesCommand { get; }
 
         public string SearchQuery
         {
@@ -183,6 +343,7 @@ namespace LangStudio.ViewModel
             {
                 selectedEntry = value;
                 OnPropertyChanged(nameof(SelectedEntry));
+                UpdateCommandStates();
             }
         }
 
@@ -204,6 +365,17 @@ namespace LangStudio.ViewModel
             {
                 selectedNode = value;
                 OnPropertyChanged(nameof(SelectedNode));
+                UpdateCommandStates();
+            }
+        }
+
+        public bool IsTranslating
+        {
+            get => isTranslating;
+            private set
+            {
+                isTranslating = value;
+                OnPropertyChanged(nameof(IsTranslating));
             }
         }
 
@@ -213,13 +385,29 @@ namespace LangStudio.ViewModel
 
         #region Public Constructors
 
-        public MainViewModel()
+        public MainViewModel(
+            ITranslationEngine? translationEngine = null,
+            ITranslationWorkflow? translationWorkflow = null,
+            bool loadLastUsedFolder = true,
+            Action<string, string, MessageBoxImage>? notifier = null)
         {
+            var resolvedTranslationEngine = translationEngine ?? CreateSafeDefaultTranslationEngine();
+            this.translationWorkflow = translationWorkflow ?? CreateDefaultTranslationWorkflow(resolvedTranslationEngine);
+            this.notifier = notifier ?? ((message, title, image) =>
+                MessageBox.Show(message, title, MessageBoxButton.OK, image));
+
             OpenFolderCommand = new RelayCommand(OpenFolder);
             SaveCommand = new RelayCommand(SaveTranslations);
             SelectNodeCommand = new RelayCommand<TranslationNode>(SelectNode);
+            TranslateSelectedEntryCommand = new AsyncRelayCommand(TranslateSelectedEntryAsync, CanTranslateSelectedEntry);
+            TranslateMissingEntriesCommand = new AsyncRelayCommand(TranslateMissingEntriesAsync, CanTranslateMissingEntries);
 
-            LoadLastUsedFolderIfAvailable();
+            Entries.CollectionChanged += OnEntriesCollectionChanged;
+
+            if (loadLastUsedFolder)
+            {
+                LoadLastUsedFolderIfAvailable();
+            }
         }
 
         #endregion Public Constructors
@@ -233,7 +421,10 @@ namespace LangStudio.ViewModel
 
             var files = Directory.GetFiles(folderPath, "*.json").ToList();
             if (files.Count == 0)
+            {
+                UpdateCommandStates();
                 return;
+            }
 
             AllLanguages = [.. files.Select(f => Path.GetFileNameWithoutExtension(f))];
 

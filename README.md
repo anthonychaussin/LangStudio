@@ -45,8 +45,48 @@ Conçue pour les développeurs, par un développeur. 🛠️
 
 ## 🎯 À venir  
 
-- 🤖 Intégration d'une IA offline pour suggérer des traductions automatiquement  
 - 📄 Export/Import des traductions en CSV/Excel
+
+---
+
+## 🤖 Moteur IA NLLB
+
+La solution contient maintenant un projet dedie: `LangStudio.TranslationEngine`.
+
+- Moteur NLLB en local uniquement (pas d'appel internet)
+- Contrats clairs (`ITranslationEngine`, `TranslationRequest`, `TranslationResult`)
+- Prise en charge des codes langues NLLB/FLORES (ex: `fra_Latn`, `eng_Latn`)
+- Tests unitaires dans `LangStudioTests/TranslationEngine`
+
+---
+
+## 🧅 Architecture Onion
+
+La solution est maintenant structuree par couches:
+
+- `LangStudio.Domain`: entites metier (`TranslationEntry`, `TranslationLine`, `TranslationNode`)
+- `LangStudio.Application`: cas d'usage et orchestration (`TranslationWorkflow`, resolvers, mapping langues)
+- `LangStudio.TranslationEngine`: infrastructure de traduction locale ONNX
+- `LangStudio`: couche Presentation (WPF / ViewModel)
+
+Le `MainViewModel` delegue la logique de traduction a la couche Application.
+
+---
+
+## 🚀 Publication
+
+Commande recommandee:
+
+```powershell
+dotnet publish LangStudio\LangStudio.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=false
+```
+
+Pour la traduction locale NLLB en build publiee:
+
+1. Placez les fichiers modele dans `models/nllb-onnx` (copie automatique a la publication), ou
+2. Definissez `LANGSTUDIO_NLLB_ONNX_DIR` vers le dossier modele.
+
+En cas d'absence des fichiers, l'application affiche maintenant un message d'erreur explicite indiquant le dossier attendu.
 
 ---
 

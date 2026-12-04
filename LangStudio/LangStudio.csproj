@@ -2,12 +2,11 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net9.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <EnableMsixTooling>true</EnableMsixTooling>
-    <PublishProfile>Properties\PublishProfiles\win10-$(Platform).pubxml</PublishProfile>
     <Authors>Anthony Chaussin</Authors>
     <EnforceCodeStyleInBuild>True</EnforceCodeStyleInBuild>
     <PackageIcon>Logo.png</PackageIcon>
@@ -32,12 +31,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <None Remove="7d80b568-830c-4898-bd9d-a156e2d822b8.png" />
     <None Remove="Views\Logo_mini.png" />
   </ItemGroup>
 
   <ItemGroup>
     <Content Include="logo.ico" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('models\\nllb-onnx')">
+    <None Include="models\\nllb-onnx\\**\\*.*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -49,7 +51,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Resource Include="7d80b568-830c-4898-bd9d-a156e2d822b8.png" />
+    <ProjectReference Include="..\LangStudio.Application\LangStudio.Application.csproj" />
+    <ProjectReference Include="..\LangStudio.Domain\LangStudio.Domain.csproj" />
+    <ProjectReference Include="..\LangStudio.TranslationEngine\LangStudio.TranslationEngine.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Resource Include="Views\Logo_mini.png" />
   </ItemGroup>
 

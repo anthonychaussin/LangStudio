@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net9.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -13,7 +13,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\LangStudio.Application\LangStudio.Application.csproj" />
+    <ProjectReference Include="..\LangStudio.Domain\LangStudio.Domain.csproj" />
     <ProjectReference Include="..\LangStudio\LangStudio.csproj" />
+    <ProjectReference Include="..\LangStudio.TranslationEngine\LangStudio.TranslationEngine.csproj" />
   </ItemGroup>
 
   <ItemGroup>

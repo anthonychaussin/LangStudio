@@ -87,13 +87,25 @@
                   VerticalAlignment="Center"
                   IsChecked="{Binding ShowIncompleteOnly}" />
 
-            <TextBox x:Name="SearchBox"
-                     Grid.Column="1"
-                     Margin="16,0,8,0"
-                     VerticalAlignment="Center"
-                     BorderThickness="0 0 0 1"
-                     Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+            <Grid Grid.Column="1" Margin="8,0,8,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="SearchBox"
+                         Grid.Column="0"
+                         Margin="8,0,8,0"
+                         VerticalAlignment="Center"
+                         BorderThickness="0 0 0 1"
+                         Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
                          materialDesign:HintAssist.Hint="Rechercher..." />
+                <Button Grid.Column="1"
+                        Margin="8,0,0,0"
+                        VerticalAlignment="Center"
+                        Padding="12,4"
+                        Content="Traduire valeurs manquantes"
+                        Command="{Binding TranslateMissingEntriesCommand}" />
+            </Grid>
 
             <TreeView x:Name="TranslationTreeView"
                       ItemsSource="{Binding TreeNodes}"
@@ -131,6 +143,7 @@
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBox Grid.Column="0"
                         FontWeight="Bold"
@@ -140,6 +153,12 @@
                         BorderBrush="{DynamicResource PrimaryHueMidBrush}"
                         BorderThickness="0 0 0 1"
                         Text="{Binding Key, UpdateSourceTrigger=PropertyChanged}" />
+                    <Button Grid.Column="1"
+                            Margin="0,10,10,10"
+                            Padding="12,4"
+                            VerticalAlignment="Center"
+                            Content="Traduire valeurs de cette clé"
+                            Command="{Binding DataContext.TranslateSelectedEntryCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
                 </Grid>
                 <ItemsControl
                     HorizontalAlignment="Stretch"
